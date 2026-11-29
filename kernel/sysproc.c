@@ -5,6 +5,7 @@
 #include "memlayout.h"
 #include "spinlock.h"
 #include "proc.h"
+#include "procinfo.h"
 #include "vm.h"
 
 uint64
@@ -109,4 +110,27 @@ sys_uptime(void)
   xticks = ticks;
   release(&tickslock);
   return xticks;
+}
+
+// Copy a snapshot of process-table slot idx into the caller's buffer.
+// The snapshot is built in kernel memory with all locks released before
+// copyout, so no lock is held across a user-memory access.
+uint64
+sys_procinfo(void)
+{
+  struct procinfo rec;
+  struct proc *p = myproc();
+  int idx;
+  uint64 dst;
+
+  idx = 0;
+  dst = 0;
+  argint(0, &idx);
+  argaddr(1, &dst);
+
+  if (proc_snapshot(idx, &rec) < 0)
+    return -1;
+  if (copyout(p->pagetable, p->sz, dst, (char *)&rec, sizeof(rec)) < 0)
+    return -1;
+  return 0;
 }

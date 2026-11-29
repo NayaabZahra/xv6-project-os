@@ -4,6 +4,7 @@
 #include "riscv.h"
 #include "spinlock.h"
 #include "proc.h"
+#include "procinfo.h"
 #include "defs.h"
 
 struct cpu cpus[NCPU];
@@ -668,6 +669,68 @@ either_copyin(void *dst, int user_src, uint64 src, uint64 len)
     memmove(dst, (char *)src, len);
     return 0;
   }
+}
+
+// Map the kernel-internal process state to the stable public ABI value.
+// An explicit switch keeps a future change to enum procstate a compile
+// error rather than a silent ABI change.
+static uint32
+procinfo_state(enum procstate s)
+{
+  switch (s) {
+  case UNUSED:
+    return PROC_UNUSED;
+  case USED:
+    return PROC_USED;
+  case SLEEPING:
+    return PROC_SLEEPING;
+  case RUNNABLE:
+    return PROC_RUNNABLE;
+  case RUNNING:
+    return PROC_RUNNING;
+  case ZOMBIE:
+    return PROC_ZOMBIE;
+  }
+  return PROC_UNUSED;
+}
+
+// Fill *out with a snapshot of process-table slot idx.
+// out is a kernel pointer; the caller must copy it to user space
+// after this function returns.
+//
+// Locking: wait_lock (protects p->parent) then p->lock (protects
+// pid and state), matching the kernel-wide order. p->sz and p->name
+// are sampled without synchronization against their writers, so they
+// may be stale; that is a documented limitation of the interface.
+//
+// Returns 0 on success, -1 if idx is out of range.
+int
+proc_snapshot(int idx, struct procinfo *out)
+{
+  struct proc *p;
+
+  if (idx < 0 || idx >= NPROC)
+    return -1;
+  p = &proc[idx];
+
+  acquire(&wait_lock);
+  acquire(&p->lock);
+
+  memset(out, 0, sizeof(*out));
+  out->version = PROCINFO_VERSION;
+  out->size = (uint32)sizeof(*out);
+  out->state = procinfo_state(p->state);
+  if (p->state != UNUSED) {
+    out->pid = (uint32)p->pid;
+    out->ppid = p->parent ? (uint32)p->parent->pid : 0;
+    out->sz = p->sz;
+    memmove(out->name, p->name, PROCINFO_NAMELEN);
+    out->name[PROCINFO_NAMELEN - 1] = '\0';
+  }
+
+  release(&p->lock);
+  release(&wait_lock);
+  return 0;
 }
 
 // Print a process listing to console.  For debugging.
