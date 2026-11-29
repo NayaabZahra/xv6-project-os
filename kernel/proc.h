@@ -101,4 +101,9 @@ struct proc {
   struct file *ofile[NOFILE];  // Open files
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
+
+  // OS-02: trace mask. Bit n enables tracing of syscall n (n in 1..31).
+  // Private to the process: written only by itself in syscall context,
+  // copied by kfork under np->lock, cleared by allocproc/freeproc.
+  uint32 tracemask;
 };

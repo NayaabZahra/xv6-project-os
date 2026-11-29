@@ -134,3 +134,22 @@ sys_procinfo(void)
     return -1;
   return 0;
 }
+
+// Set the calling process's trace mask. Bit n enables tracing of
+// syscall n; bit 0 is invalid because syscall 0 does not exist.
+// Returns the previous mask, or -1 if the mask is invalid.
+uint64
+sys_trace(void)
+{
+  int mask;
+  uint32 m, prev;
+  struct proc *p = myproc();
+
+  argint(0, &mask);
+  m = (uint32)mask;
+  if (m & 1u)
+    return -1;
+  prev = p->tracemask;
+  p->tracemask = m;
+  return prev;
+}

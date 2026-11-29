@@ -104,6 +104,7 @@ extern uint64 sys_mkdir(void);
 extern uint64 sys_close(void);
 extern uint64 sys_sync(void);
 extern uint64 sys_procinfo(void);
+extern uint64 sys_trace(void);
 
 // An array mapping syscall numbers from syscall.h
 // to the function that handles the system call.
@@ -132,8 +133,26 @@ static uint64 (*syscalls[])(void) = {
   [SYS_close]   = sys_close,
   [SYS_sync]    = sys_sync,
   [SYS_procinfo] = sys_procinfo,
+  [SYS_trace]   = sys_trace,
   // clang-format on
 };
+
+// Print one trace line for a traced syscall.
+//
+// Only register values are printed; user pointers are never dereferenced.
+// The process name is sampled at print time, so after exec() the line
+// shows the new program's name, not the name the caller had on entry.
+static void
+trace_line(struct proc *p, int num, uint64 a0, uint64 a1, uint64 a2,
+           int hasret, uint64 ret)
+{
+  if (hasret)
+    printk("trace: pid=%d name=%s sys=%d args=0x%lx 0x%lx 0x%lx ret=0x%lx\n",
+           p->pid, p->name, num, a0, a1, a2, ret);
+  else
+    printk("trace: pid=%d name=%s sys=%d args=0x%lx 0x%lx 0x%lx (no return)\n",
+           p->pid, p->name, num, a0, a1, a2);
+}
 
 void
 syscall(void)
@@ -143,9 +162,23 @@ syscall(void)
 
   num = p->trapframe->a7;
   if (num > 0 && num < NELEM(syscalls) && syscalls[num]) {
+    uint64 a0 = p->trapframe->a0;
+    uint64 a1 = p->trapframe->a1;
+    uint64 a2 = p->trapframe->a2;
+    // The mask is 32 bits wide, so reject any number that would shift
+    // out of range before touching it.
+    int traced = num < 32 && (p->tracemask & (1u << num)) != 0;
+
+    // exit() never returns, so it can only be reported on entry.
+    if (traced && num == SYS_exit)
+      trace_line(p, num, a0, a1, a2, 0, 0);
+
     // Use num to lookup the system call function for num, call it,
     // and store its return value in p->trapframe->a0
     p->trapframe->a0 = syscalls[num]();
+
+    if (traced && num != SYS_exit)
+      trace_line(p, num, a0, a1, a2, 1, p->trapframe->a0);
   } else {
     printk("%d %s: unknown sys call %d\n", p->pid, p->name, num);
     p->trapframe->a0 = -1;
