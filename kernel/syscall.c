@@ -143,8 +143,8 @@ static uint64 (*syscalls[])(void) = {
 // The process name is sampled at print time, so after exec() the line
 // shows the new program's name, not the name the caller had on entry.
 static void
-trace_line(struct proc *p, int num, uint64 a0, uint64 a1, uint64 a2,
-           int hasret, uint64 ret)
+trace_line(struct proc *p, int num, uint64 a0, uint64 a1, uint64 a2, int hasret,
+           uint64 ret)
 {
   if (hasret)
     printk("trace: pid=%d name=%s sys=%d args=0x%lx 0x%lx 0x%lx ret=0x%lx\n",

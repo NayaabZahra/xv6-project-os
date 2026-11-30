@@ -172,8 +172,7 @@ test_negative(void)
     if (base == SBRK_ERROR) {
       check(0, "N7 sbrk for straddle test");
     } else {
-      struct procinfo *straddle =
-          (struct procinfo *)(base + PS_PGSIZE - 8);
+      struct procinfo *straddle = (struct procinfo *)(base + PS_PGSIZE - 8);
       check(procinfo(0, straddle) < 0, "N7 straddling record rejected");
     }
   }
@@ -243,7 +242,7 @@ test_boundary(void)
     check(0, "B5 sbrk growth");
   } else {
     check(find_pid(getpid(), &self) >= 0 &&
-              self.sz == (uint64)after + PS_PGSIZE,
+            self.sz == (uint64)after + PS_PGSIZE,
           "B5 own sz grows by the sbrk amount");
   }
 }
@@ -258,9 +257,9 @@ test_reserved(void)
     check(0, "P8 procinfo(0) accepted");
     return;
   }
-  check(r.version == PROCINFO_VERSION && r.size == sizeof(r) &&
-            r.flags == 0 && r.reserved[0] == 0 && r.reserved[1] == 0 &&
-            r.name[PROCINFO_NAMELEN - 1] == 0,
+  check(r.version == PROCINFO_VERSION && r.size == sizeof(r) && r.flags == 0 &&
+          r.reserved[0] == 0 && r.reserved[1] == 0 &&
+          r.name[PROCINFO_NAMELEN - 1] == 0,
         "P8 header, reserved fields and name terminator");
 }
 
