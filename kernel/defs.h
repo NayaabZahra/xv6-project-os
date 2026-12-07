@@ -186,3 +186,10 @@ void            virtio_disk_intr(void);
 
 // number of elements in fixed-size array
 #define NELEM(x) (sizeof(x) / sizeof((x)[0]))
+
+// Message Queue
+void mqueueinit(void);
+int mq_create(void);
+int mq_send(int id, char *data, int len);
+int mq_recv(int id, char *data, int maxlen);
+int mq_close(int id);

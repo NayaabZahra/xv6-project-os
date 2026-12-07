@@ -15,6 +15,43 @@ extern char trampoline[], uservec[];
 void kernelvec();
 
 extern int devintr();
+// OS-01 and OS-02: Account for one timer tick of process CPU usage.
+static void
+account_cpu_tick(void)
+{
+  struct proc *p = myproc();
+
+  if (p == 0)
+    return;
+
+  static const uint allotment[MLFQ_LEVELS] = {
+    4, // High priority
+    8, // Medium priority
+    16 // Low priority
+  };
+
+  acquire(&p->lock);
+
+  if (p->state == RUNNING) {
+    // OS-02: Total CPU ticks consumed by this process.
+    p->cpu_ticks++;
+
+    // OS-01: CPU ticks consumed at the current priority.
+    if (p->mlfq_priority >= MLFQ_LEVELS)
+      p->mlfq_priority = MLFQ_LOW;
+
+    p->mlfq_level_ticks++;
+
+    if (p->mlfq_level_ticks >= allotment[p->mlfq_priority]) {
+      if (p->mlfq_priority < MLFQ_LOW)
+        p->mlfq_priority++;
+
+      p->mlfq_level_ticks = 0;
+    }
+  }
+
+  release(&p->lock);
+}
 
 void
 trapinit(void)
@@ -81,10 +118,11 @@ usertrap(void)
   if (killed(p))
     kexit(-1);
 
-  // give up the CPU if this is a timer interrupt.
-  if (which_dev == 2)
+  // Account CPU usage and give up the CPU on timer interrupts.
+  if (which_dev == 2) {
+    account_cpu_tick();
     yield();
-
+  }
   prepare_return();
 
   // the user page table to switch to, for trampoline.S
@@ -153,9 +191,11 @@ kerneltrap()
     panic("kerneltrap");
   }
 
-  // give up the CPU if this is a timer interrupt.
-  if (which_dev == 2 && myproc() != 0)
+  // Account CPU usage for a process interrupted in kernel mode.
+  if (which_dev == 2 && myproc() != 0) {
+    account_cpu_tick();
     yield();
+  }
 
   // the yield() may have caused some traps to occur,
   // so restore trap registers for use by kernelvec.S's sepc instruction.

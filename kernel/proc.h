@@ -20,10 +20,13 @@ struct context {
 
 // Per-CPU state.
 struct cpu {
-  struct proc *proc;      // The process running on this cpu, or null.
-  struct context context; // swtch() here to enter scheduler().
-  int noff;               // Depth of push_off() nesting.
-  int intena;             // Were interrupts enabled before push_off()?
+  struct proc *proc;
+  struct context context;
+  int noff;
+  int intena;
+
+  // OS-01: Last process index selected by this CPU.
+  int last_proc_index;
 };
 
 extern struct cpu cpus[NCPU];
@@ -78,6 +81,13 @@ struct trapframe {
 
 enum procstate { UNUSED, USED, SLEEPING, RUNNABLE, RUNNING, ZOMBIE };
 
+// MLFQ priority levels: lower number means higher priority.
+#define MLFQ_LEVELS          3
+#define MLFQ_HIGH            0
+#define MLFQ_MEDIUM          1
+#define MLFQ_LOW             2
+#define MLFQ_AGING_THRESHOLD 50
+
 // Per-process state
 struct proc {
   struct spinlock lock;
@@ -102,8 +112,17 @@ struct proc {
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
 
-  // OS-02: trace mask. Bit n enables tracing of syscall n (n in 1..31).
-  // Private to the process: written only by itself in syscall context,
-  // copied by kfork under np->lock, cleared by allocproc/freeproc.
+  // OS-02: syscall tracing mask.
   uint32 tracemask;
+
+  // OS-02: total CPU time consumed by this process.
+  // Updated on timer interrupts while p->lock is held.
+  uint64 cpu_ticks;
+
+  // OS-01: MLFQ scheduling information.
+  // All these fields are protected by p->lock.
+  uint32 mlfq_priority;       // 0 = High, 1 = Medium, 2 = Low
+  uint32 mlfq_level_ticks;    // CPU ticks consumed at current priority
+  uint64 mlfq_wait_ticks;     // Current accumulated runnable waiting time
+  uint64 mlfq_runnable_since; // Global tick when process became runnable
 };

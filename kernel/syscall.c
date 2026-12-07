@@ -105,6 +105,10 @@ extern uint64 sys_close(void);
 extern uint64 sys_sync(void);
 extern uint64 sys_procinfo(void);
 extern uint64 sys_trace(void);
+extern uint64 sys_mq_create(void);
+extern uint64 sys_mq_send(void);
+extern uint64 sys_mq_recv(void);
+extern uint64 sys_mq_close(void);
 
 // An array mapping syscall numbers from syscall.h
 // to the function that handles the system call.
@@ -134,6 +138,10 @@ static uint64 (*syscalls[])(void) = {
   [SYS_sync]    = sys_sync,
   [SYS_procinfo] = sys_procinfo,
   [SYS_trace]   = sys_trace,
+  [SYS_mq_create] = sys_mq_create,
+  [SYS_mq_send] =  sys_mq_send,
+  [SYS_mq_recv]  = sys_mq_recv,
+  [SYS_mq_close] =  sys_mq_close,
   // clang-format on
 };
 

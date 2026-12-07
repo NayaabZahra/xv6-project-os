@@ -57,6 +57,10 @@ procinit(void)
     p->state = UNUSED;
     p->kstack = KSTACK((int)(p - proc));
   }
+  // OS-01: Initialize round-robin cursor for every CPU.
+  for (int i = 0; i < NCPU; i++) {
+    cpus[i].last_proc_index = NPROC - 1;
+  }
 }
 
 // Must be called with interrupts disabled,
@@ -125,7 +129,16 @@ allocproc(void)
 found:
   p->pid = allocpid();
   p->state = USED;
+
+  // Reset OS-02 process accounting.
   p->tracemask = 0;
+  p->cpu_ticks = 0;
+
+  // Initialize OS-01 MLFQ scheduling state.
+  p->mlfq_priority = MLFQ_HIGH;
+  p->mlfq_level_ticks = 0;
+  p->mlfq_wait_ticks = 0;
+  p->mlfq_runnable_since = 0;
 
   // Allocate a trapframe page.
   if ((p->trapframe = (struct trapframe *)kalloc()) == 0) {
@@ -169,7 +182,16 @@ freeproc(struct proc *p)
   p->chan = 0;
   p->killed = 0;
   p->xstate = 0;
+  // Reset OS-02 process accounting.
   p->tracemask = 0;
+  p->cpu_ticks = 0;
+
+  // Reset OS-01 MLFQ scheduling state.
+  p->mlfq_priority = MLFQ_HIGH;
+  p->mlfq_level_ticks = 0;
+  p->mlfq_wait_ticks = 0;
+  p->mlfq_runnable_since = 0;
+
   p->state = UNUSED;
 }
 
@@ -229,6 +251,10 @@ userinit(void)
   p->cwd = namei("/");
 
   p->state = RUNNABLE;
+
+  // OS-01: Initialize runnable waiting-time tracking.
+  p->mlfq_runnable_since = 0;
+  p->mlfq_wait_ticks = 0;
 
   release(&p->lock);
 }
@@ -303,6 +329,11 @@ kfork(void)
 
   acquire(&np->lock);
   np->state = RUNNABLE;
+
+  // OS-01: Initialize runnable waiting-time tracking.
+  np->mlfq_runnable_since = 0;
+  np->mlfq_wait_ticks = 0;
+
   release(&np->lock);
 
   return pid;
@@ -436,38 +467,93 @@ scheduler(void)
   struct cpu *c = mycpu();
 
   c->proc = 0;
+
   for (;;) {
-    // The most recent process to run may have had interrupts
-    // turned off; enable them to avoid a deadlock if all
-    // processes are waiting. Then turn them back off
-    // to avoid a possible race between an interrupt
-    // and wfi.
     intr_on();
     intr_off();
 
-    int found = 0;
+    // Get the current global timer tick before acquiring process locks.
+    uint now;
+
+    acquire(&tickslock);
+    now = ticks;
+    release(&tickslock);
+
+    // STEP 1: Apply aging to runnable processes.
+    // Processes waiting too long are promoted by one priority level.
     for (p = proc; p < &proc[NPROC]; p++) {
       acquire(&p->lock);
+
       if (p->state == RUNNABLE) {
-        // Switch to chosen process.  It is the process's job
-        // to release its lock and then reacquire it
-        // before jumping back to us.
-        p->state = RUNNING;
-        c->proc = p;
-        swtch(&c->context, &p->context);
+        if (p->mlfq_runnable_since == 0) {
+          p->mlfq_runnable_since = now;
+        } else {
+          p->mlfq_wait_ticks = now - p->mlfq_runnable_since;
 
-        // Don't re-enable interrupts on release.
-        mycpu()->intena = 0;
+          if (p->mlfq_wait_ticks >= MLFQ_AGING_THRESHOLD &&
+              p->mlfq_priority > MLFQ_HIGH) {
 
-        // Process is done running for now.
-        // It should have changed its p->state before coming back.
-        c->proc = 0;
-        found = 1;
+            // Promote process to the next higher priority.
+            p->mlfq_priority--;
+
+            // Reset CPU allotment for the new priority level.
+            p->mlfq_level_ticks = 0;
+
+            // Restart aging timer.
+            p->mlfq_runnable_since = now;
+            p->mlfq_wait_ticks = 0;
+          }
+        }
       }
+
       release(&p->lock);
     }
+
+    // STEP 2: Select the highest-priority runnable process.
+    int found = 0;
+
+    for (int priority = MLFQ_HIGH; priority <= MLFQ_LOW && !found; priority++) {
+
+      // STEP 3: Round-robin scan within the selected priority.
+      for (int offset = 1; offset <= NPROC; offset++) {
+
+        int idx = (c->last_proc_index + offset) % NPROC;
+        p = &proc[idx];
+
+        acquire(&p->lock);
+
+        if (p->state == RUNNABLE && p->mlfq_priority == priority) {
+
+          // Mark the process as running.
+          p->state = RUNNING;
+
+          // Reset runnable waiting-time tracking.
+          p->mlfq_wait_ticks = 0;
+          p->mlfq_runnable_since = 0;
+
+          // Update this CPU's round-robin cursor.
+          c->last_proc_index = idx;
+
+          c->proc = p;
+
+          // Switch to the selected process.
+          swtch(&c->context, &p->context);
+
+          mycpu()->intena = 0;
+          c->proc = 0;
+
+          found = 1;
+
+          release(&p->lock);
+          break;
+        }
+
+        release(&p->lock);
+      }
+    }
+
+    // STEP 4: Wait if no runnable process exists.
     if (found == 0) {
-      // nothing to run; stop running on this core until an interrupt.
       asm volatile("wfi");
     }
   }
@@ -729,6 +815,11 @@ proc_snapshot(int idx, struct procinfo *out)
     out->sz = p->sz;
     memmove(out->name, p->name, PROCINFO_NAMELEN);
     out->name[PROCINFO_NAMELEN - 1] = '\0';
+    out->cpu_ticks = p->cpu_ticks;
+    out->priority = p->mlfq_priority;
+    out->wait_ticks = p->mlfq_wait_ticks > 0xffffffffULL
+                        ? 0xffffffffU
+                        : (uint32)p->mlfq_wait_ticks;
   }
 
   release(&p->lock);

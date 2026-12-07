@@ -12,6 +12,9 @@
 #include "kernel/param.h"
 #include "kernel/procinfo.h"
 #include "user/user.h"
+#define MLFQ_HIGH   0
+#define MLFQ_MEDIUM 1
+#define MLFQ_LOW    2
 
 // Addresses that are never mapped in a user page table.  Kept local so
 // this program does not depend on kernel-private VM headers.
@@ -89,13 +92,28 @@ statename(uint32 s)
 static void
 print_row(struct procinfo *r)
 {
+  char *priority;
+
+  if (r->priority == MLFQ_HIGH)
+    priority = "HIGH";
+  else if (r->priority == MLFQ_MEDIUM)
+    priority = "MEDIUM";
+  else
+    priority = "LOW";
+
   rjust(r->pid, 5);
   printf(" ");
   rjust(r->ppid, 5);
   printf(" ");
   ljust(statename(r->state), 9);
   printf(" ");
-  rjust(r->sz, 9);
+  rjust(r->sz, 8);
+  printf(" ");
+  rjust(r->cpu_ticks, 8);
+  printf(" ");
+  ljust(priority, 7);
+  printf(" ");
+  rjust(r->wait_ticks, 8);
   printf(" ");
   printf("%s\n", r->name);
 }
@@ -106,27 +124,43 @@ show(void)
   struct procinfo r;
   int i, shown = 0;
 
+  printf("\n========== XV6 PROCESS MONITOR ==========\n\n");
+
   ljust("PID", 5);
   printf(" ");
   ljust("PPID", 5);
   printf(" ");
   ljust("STATE", 9);
   printf(" ");
-  ljust("SZ", 9);
+  ljust("MEMORY", 8);
   printf(" ");
-  printf("NAME\n");
+  ljust("CPU", 8);
+  printf(" ");
+  ljust("PRIORITY", 7);
+  printf(" ");
+  ljust("WAIT", 8);
+  printf(" ");
+  printf("PROCESS\n");
+
+  printf(
+    "--------------------------------------------------------------------------\n");
 
   for (i = 0; i < NPROC; i++) {
-    if (procinfo(i, &r) < 0) {
-      printf("ps: procinfo(%d) failed\n", i);
-      return -1;
-    }
+    if (procinfo(i, &r) < 0)
+      continue;
+
     if (r.state == PROC_UNUSED)
       continue;
+
     print_row(&r);
     shown++;
   }
-  return shown;
+
+  printf(
+    "--------------------------------------------------------------------------\n");
+  printf("Total active processes: %d\n\n", shown);
+
+  return 0;
 }
 
 // ---- tests ------------------------------------------------------------
@@ -258,8 +292,7 @@ test_reserved(void)
     return;
   }
   check(r.version == PROCINFO_VERSION && r.size == sizeof(r) && r.flags == 0 &&
-          r.reserved[0] == 0 && r.reserved[1] == 0 &&
-          r.name[PROCINFO_NAMELEN - 1] == 0,
+          r.priority <= MLFQ_LOW && r.name[PROCINFO_NAMELEN - 1] == 0,
         "P8 header, reserved fields and name terminator");
 }
 

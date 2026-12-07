@@ -28,6 +28,10 @@ int uptime(void);
 int sync(void);
 int procinfo(int, struct procinfo *);
 int trace(int);
+int mq_create(void);
+int mq_send(int id, char *data, int len);
+int mq_recv(int id, char *data, int maxlen);
+int mq_close(int id);
 
 // ulib.c
 int stat(const char *, struct stat *);

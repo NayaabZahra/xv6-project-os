@@ -153,3 +153,61 @@ sys_trace(void)
   p->tracemask = m;
   return prev;
 }
+uint64
+sys_mq_create(void)
+{
+  return mq_create();
+}
+
+uint64
+sys_mq_send(void)
+{
+  int id, len;
+  uint64 addr;
+  char data[64];
+
+  argint(0, &id);
+  argaddr(1, &addr);
+  argint(2, &len);
+
+  if (len < 1 || len > 64)
+    return -1;
+
+  if (copyin(myproc()->pagetable, 0, data, addr, len) < 0)
+    return -1;
+
+  return mq_send(id, data, len);
+}
+
+uint64
+sys_mq_recv(void)
+{
+  int id, maxlen;
+  uint64 addr;
+  char data[64];
+
+  argint(0, &id);
+  argaddr(1, &addr);
+  argint(2, &maxlen);
+
+  if (maxlen < 1 || maxlen > 64)
+    return -1;
+
+  int len = mq_recv(id, data, maxlen);
+
+  if (len < 0)
+    return -1;
+
+  if (copyout(myproc()->pagetable, 0, addr, data, len) < 0)
+    return -1;
+
+  return len;
+}
+
+uint64
+sys_mq_close(void)
+{
+  int id;
+  argint(0, &id);
+  return mq_close(id);
+}

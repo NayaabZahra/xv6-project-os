@@ -45,3 +45,7 @@ entry("uptime");
 entry("sync");
 entry("procinfo");
 entry("trace");
+entry("mq_create");
+entry("mq_send");
+entry("mq_recv");
+entry("mq_close");
