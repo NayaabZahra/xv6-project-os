@@ -1,0 +1,14 @@
+{
+	"folders": [
+		{
+			"path": "../../xv6-project-architecture"
+		},
+		{
+			"path": ".."
+		},
+		{
+			"path": "../../xv6-riscv-original"
+		}
+	],
+	"settings": {}
+}
